@@ -1,0 +1,783 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>交易中心</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f7f5;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--line:#e2e2e0;--accent:#2563eb;--up:#16a34a;--down:#dc2626;--warn:#d97706}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#151518;--card:#1f1f24;--text:#f2f2f4;--muted:#9a9aa3;--line:#33333a;--accent:#60a5fa;--up:#4ade80;--down:#f87171;--warn:#fbbf24}}
+:root[data-theme="dark"]{--bg:#151518;--card:#1f1f24;--text:#f2f2f4;--muted:#9a9aa3;--line:#33333a;--accent:#60a5fa;--up:#4ade80;--down:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px;font-size:18px;font-weight:600;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5}
+nav{display:flex;gap:8px;padding:10px 16px;overflow-x:auto}
+nav button{border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 14px;border-radius:999px;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+main{padding:0 16px 40px;max-width:760px;margin:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{font-size:12px;color:var(--muted);display:block;margin-bottom:2px}
+input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-size:16px}
+textarea{min-height:70px}
+.btn{background:var(--accent);color:#fff;border:0;padding:10px 16px;border-radius:8px;cursor:pointer;font:inherit}
+.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.stat b{display:block;font-size:20px}
+.up{color:var(--up)} .down{color:var(--down)} .muted{color:var(--muted)} .warn{color:var(--warn)}
+.trade{border-top:1px solid var(--line);padding:10px 0}
+.trade:first-child{border-top:0}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);margin-right:4px}
+.ev{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.ev:first-child{border-top:0}
+.ev .d{min-width:86px;color:var(--muted);font-size:13px}
+.hi{color:var(--down);font-weight:600}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.hidden{display:none}
+#store-status{font-size:12px;font-weight:400}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 16px;border-radius:999px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+</style>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2563eb">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="交易中心">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+<header><span>交易中心</span><span id="store-status" class="muted">● 檢查中</span></header>
+<nav>
+  <button class="on" data-tab="journal">交易日誌</button>
+  <button data-tab="calc">風險試算</button>
+  <button data-tab="calendar">市場日曆</button>
+  <button data-tab="stats">績效</button>
+  <button data-tab="data">匯入／備份</button>
+</nav>
+<main>
+
+<!-- 交易日誌 -->
+<section id="journal">
+  <div class="card hidden" id="backup-banner"><div class="row"><span class="warn" id="bk-text"></span><button class="btn" id="btn-bk-now" style="margin-left:auto">立即備份</button></div></div>
+  <div class="card hidden" id="alert-card"></div>
+  <div class="card hidden" id="risk-card"></div>
+  <div class="card">
+    <div class="grid">
+      <div><label>日期</label><input type="date" id="f-date"></div>
+      <div><label>標的</label><input id="f-symbol" placeholder="NVDA"></div>
+      <div><label>方向</label><select id="f-side"><option value="long">做多</option><option value="short">做空</option></select></div>
+      <div><label>狀態</label><select id="f-status"><option value="executed">已平倉</option><option value="open">持倉中</option><option value="planned">計畫未執行</option><option value="skipped">放棄</option></select></div>
+      <div><label>進場價</label><input type="number" inputmode="decimal" step="0.01" id="f-entry"></div>
+      <div><label>出場價</label><input type="number" inputmode="decimal" step="0.01" id="f-exit"></div>
+      <div><label>股數</label><input type="number" inputmode="decimal" id="f-qty"></div>
+      <div><label>停損價</label><input type="number" inputmode="decimal" step="0.01" id="f-stop"></div>
+      <div><label>目標價</label><input type="number" inputmode="decimal" step="0.01" id="f-target"></div>
+      <div><label>情緒</label><select id="f-emotion"><option>平靜</option><option>興奮</option><option>焦慮</option><option>恐懼</option><option>後悔</option></select></div>
+      <div><label>策略／setup</label><input id="f-strategy" list="strategy-list" placeholder="突破、回檔…"><datalist id="strategy-list"></datalist></div>
+      <div><label>犯錯類型</label><select id="f-mistake"><option>無</option><option>追高</option><option>沒設停損</option><option>提早出場</option><option>過早加碼</option><option>違反計畫</option><option>其他</option></select></div>
+    </div>
+    <details id="f-more" style="margin-top:10px"><summary class="muted">手續費／分批進出場（選填）</summary>
+      <div style="margin-top:8px"><label>手續費（金額，留空＝依風險試算的成本率自動計算）</label><input type="number" inputmode="decimal" step="0.01" id="f-fee"></div>
+      <div class="grid" style="margin-top:8px"><div><label>分批進場（每行：價格 股數）</label><textarea id="f-legsIn" placeholder="100 50&#10;102 30"></textarea></div><div><label>分批出場（每行：價格 股數）</label><textarea id="f-legsOut"></textarea></div></div>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">有填分批時，進出場價與股數以加權平均為準；尚有剩餘股數會自動設為「持倉中」。</p></details>
+    <div style="margin-top:10px"><label>進場理由</label><textarea id="f-reason" placeholder="訊號、價位、事件背景…"></textarea></div>
+    <div style="margin-top:10px"><label>檢討（事後填寫）</label><textarea id="f-review"></textarea></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn" id="btn-save">儲存紀錄</button><button class="btn ghost hidden" id="btn-cancel">取消編輯</button>
+      <span class="muted" id="preview"></span>
+    </div>
+  </div>
+  <div class="card row"><input id="q-search" placeholder="搜尋標的" style="flex:1"><select id="q-status" style="width:auto"><option value="all">全部狀態</option><option value="executed">已平倉</option><option value="open">持倉中</option><option value="planned">計畫未執行</option><option value="skipped">放棄</option></select></div>
+  <div class="card" id="trade-list"></div>
+</section>
+
+<!-- 風險試算 -->
+<section id="calc" class="hidden">
+  <div class="card">
+    <b>帳戶與風險設定</b>
+    <div class="grid" style="margin-top:8px">
+      <div><label>帳戶資金</label><input type="number" inputmode="decimal" id="k-account" placeholder="1000000"></div>
+      <div><label>單筆最大風險 %</label><input type="number" inputmode="decimal" step="0.1" id="k-risk" value="1"></div>
+      <div><label>來回交易成本 %（佔成交金額）</label><input type="number" inputmode="decimal" step="0.01" id="k-cost" value="0"></div>
+      <div><label>最小交易單位（股）</label><input type="number" inputmode="numeric" id="k-lot" value="1"></div>
+      <div style="grid-column:1/-1"><label>總風險上限 %（持倉＋計畫單合計）</label><input type="number" inputmode="decimal" step="0.5" id="k-cap" value="5"></div>
+    </div>
+  </div>
+  <div class="card">
+    <b>交易計畫</b>
+    <div class="grid" style="margin-top:8px">
+      <div><label>標的</label><input id="k-symbol" placeholder="NVDA"></div>
+      <div><label>方向</label><select id="k-side"><option value="long">做多</option><option value="short">做空</option></select></div>
+      <div><label>預計進場價</label><input type="number" inputmode="decimal" step="0.01" id="k-entry"></div>
+      <div><label>停損價</label><input type="number" inputmode="decimal" step="0.01" id="k-stop"></div>
+      <div><label>目標價</label><input type="number" inputmode="decimal" step="0.01" id="k-target"></div>
+      <div><label>預估勝率 %（凱利與期望值用）</label><input type="number" inputmode="decimal" step="1" id="k-p" placeholder="例如 45"></div>
+      <div style="grid-column:1/-1"><label>凱利使用比例</label><select id="k-kfrac"><option value="0.25">四分之一凱利（保守）</option><option value="0.5" selected>半凱利（常見）</option><option value="1">完整凱利（波動極大）</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px"><button class="btn ghost" id="k-fromjournal">帶入日誌勝率</button><span class="muted" id="k-jnote"></span></div>
+  </div>
+  <div class="card" id="k-out"><p class="muted">輸入進場價與停損價即可試算</p></div>
+  <div class="card row"><button class="btn" id="k-tojournal">帶入交易日誌（計畫單）</button></div>
+  <p class="muted" style="font-size:12px">以上為數學試算，不構成投資建議。凱利公式假設勝率與風報比估計準確，實際估計一定有誤差，所以建議使用半凱利以下。</p>
+</section>
+
+<!-- 市場日曆 -->
+<section id="calendar" class="hidden">
+  <div class="card">
+    <label>關注標的（用於「只看關注」篩選）</label>
+    <div class="row"><input id="w-add" placeholder="例如 NVDA" style="flex:1"><button class="btn" id="btn-watch">加入</button></div>
+    <div class="row" id="watch-chips" style="margin-top:8px"></div>
+  </div>
+  <div class="card">
+    <label>新增事件（例如 FOMC 會議、個股財報）</label>
+    <div class="grid">
+      <div><label>日期</label><input type="date" id="c-date"></div>
+      <div><label>影響</label><select id="c-impact"><option value="high">高</option><option value="low">一般</option></select></div>
+      <div style="grid-column:1/-1"><label>事件名稱</label><input id="c-title"></div>
+      <div><label>相關標的（選填）</label><input id="c-symbol" placeholder="NVDA"></div>
+    </div>
+    <button class="btn" id="btn-event" style="margin-top:10px">新增事件</button>
+  </div>
+  <div class="card">
+    <div class="row">
+      <select id="cal-filter" style="width:auto">
+        <option value="all">全部事件</option>
+        <option value="high">只看高影響</option>
+        <option value="held">只看關注的標的與總經事件</option>
+      </select>
+    </div>
+  </div>
+  <div class="card" id="event-list"></div>
+</section>
+
+<!-- 績效 -->
+<section id="stats" class="hidden">
+  <div class="card row"><select id="s-month" style="width:auto"></select><select id="s-unit" style="width:auto"><option value="money">以金額</option><option value="r">以 R 倍數</option></select></div>
+  <div class="card stats" id="stat-cards"></div>
+  <div class="card" id="equity"></div>
+  <div class="card" id="discipline"></div>
+  <div class="card" id="by-emotion"></div>
+  <div class="card" id="by-month"></div>
+</section>
+
+<!-- 匯入／備份 -->
+<section id="data" class="hidden">
+  <div class="card">
+    <b>匯入新檔</b>
+    <p class="muted" style="margin:4px 0 8px">支援日曆 calendar.json、完整備份檔，可一次選多個。只會合併新增，不會覆蓋現有資料。</p>
+    <input type="file" id="import-file" accept=".json,application/json" multiple>
+    <button class="btn ghost" id="btn-sync" style="margin-top:8px">從網址同步 calendar.json</button>
+    <details style="margin-top:8px"><summary class="muted">或貼上 JSON 內容</summary><textarea id="import-box" style="margin-top:6px"></textarea><button class="btn ghost" id="btn-parse" style="margin-top:6px">解析</button></details>
+    <div id="import-preview" class="hidden" style="margin-top:12px"><div id="pv-text"></div><div class="row" style="margin-top:8px"><button class="btn" id="btn-import">確認匯入</button><button class="btn ghost" id="btn-pv-cancel">取消</button></div></div>
+    <p class="muted" id="data-msg"></p>
+  </div>
+  <div class="card">
+    <b>備份與清除</b>
+    <div class="row" style="margin:8px 0"><button class="btn ghost" id="btn-export">備份（存到檔案／iCloud）</button><button class="btn ghost" id="btn-csv">匯出 CSV</button><button class="btn ghost" id="btn-clear">清除全部資料</button></div>
+    <p class="muted" id="bk-msg" style="margin:0 0 8px"></p>
+    <label>匯出內容</label><textarea id="export-box" readonly></textarea>
+  </div>
+</section>
+
+</main>
+<div id="toast"></div>
+<script>
+const TRADE_KEY = "tradehub_trades_v1";
+const EVENT_KEY = "tradehub_events_v1";
+const HOLDINGS_KEY = "tradehub_watch_v1";
+const LAST_KEY = "tradehub_lastimport_v1";
+const BACKUP_KEY = "tradehub_lastbackup_v1";
+const CALC_KEY = "tradehub_calc_v1";
+const BKCOUNT_KEY = "tradehub_bkcount_v1";
+const ALL_KEYS = [TRADE_KEY, EVENT_KEY, HOLDINGS_KEY, LAST_KEY, BACKUP_KEY, CALC_KEY, BKCOUNT_KEY];
+const BACKUP_DAYS = 7;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = v => { const n = typeof v === "number" ? v : parseFloat(v); return Number.isFinite(n) ? n : null; };
+const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset()*6e4).toISOString().slice(0,10); };
+const toast = m => { const e = $("toast"); e.textContent = m; e.style.opacity = 1; clearTimeout(toast.t); toast.t = setTimeout(() => e.style.opacity = 0, 2200); };
+
+/* ========== 儲存層：IndexedDB 為主，localStorage 為鏡像備援 ========== */
+const mem = {};
+let db = null, warned = false;
+const openDB = () => new Promise((res, rej) => {
+  const r = indexedDB.open("tradehub", 1);
+  r.onupgradeneeded = () => r.result.createObjectStore("kv");
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+  r.onblocked = () => rej(new Error("blocked"));
+});
+const idbGet = k => new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+const idbSet = (k, v) => new Promise((res, rej) => { const t = db.transaction("kv", "readwrite"); t.objectStore("kv").put(v, k); t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+
+function setStatus(state) {
+  const el = $("store-status");
+  if (state === "ok") { el.textContent = "● 儲存正常"; el.className = "up"; }
+  else if (state === "ls") { el.textContent = "● 備用儲存"; el.className = "warn"; }
+  else {
+    el.textContent = "● 無法儲存"; el.className = "down";
+    if (!warned) { warned = true; alert("此環境無法儲存資料，關閉後紀錄會消失。\n請改用 Safari 開啟，或加到主畫面後使用，並隨時下載備份。"); }
+  }
+}
+const load = (k, d) => { try { const v = mem[k]; return v == null ? d : (JSON.parse(v) ?? d); } catch { return d; } };
+const save = (k, v) => {
+  const s = JSON.stringify(v); mem[k] = s;
+  let lsOk = false;
+  try { localStorage.setItem(k, s); lsOk = true; } catch {}
+  if (db) idbSet(k, s).catch(() => { if (!lsOk) setStatus("fail"); else setStatus("ls"); });
+  else if (!lsOk) setStatus("fail");
+};
+async function initStorage() {
+  try { db = await openDB(); await idbSet("__t", "1"); if (await idbGet("__t") !== "1") throw 0; } catch { db = null; }
+  let lsOk = false;
+  try { localStorage.setItem("__t", "1"); lsOk = localStorage.getItem("__t") === "1"; localStorage.removeItem("__t"); } catch {}
+  for (const k of ALL_KEYS) {
+    let v = null;
+    if (db) { try { v = await idbGet(k); } catch {} }
+    if (v == null && lsOk) { v = localStorage.getItem(k); if (v != null && db) { try { await idbSet(k, v); } catch {} } } // 舊資料自動搬移
+    if (v != null) mem[k] = v;
+  }
+  setStatus(db ? "ok" : lsOk ? "ls" : "fail");
+  try { navigator.storage?.persist?.().then(g => { $("store-status").title = g ? "已啟用持久化儲存" : "瀏覽器未授予持久化，請定期備份"; }).catch(() => {}); } catch {}
+}
+
+/* ========== 計算與資料清洗 ========== */
+const dirOf = side => side === "short" ? -1 : 1;
+function parseLegs(txt) {
+  const rows = [];
+  String(txt || "").split(/\n/).forEach(l => { const m = l.trim().split(/[\s,xX×*]+/).map(num); if (m.length >= 2 && m[0] != null && m[1] != null && m[1] > 0) rows.push({p: m[0], q: m[1]}); });
+  return rows;
+}
+function wavg(rows) { const q = rows.reduce((s, r) => s + r.q, 0); return q ? {p: rows.reduce((s, r) => s + r.p * r.q, 0) / q, q} : null; }
+// 由進出場／分批／手續費推導：加權均價、已出場股數、剩餘股數、淨損益、R
+function derive(t) {
+  const li = wavg(parseLegs(t.legsIn)), lo = wavg(parseLegs(t.legsOut));
+  if (li) { t.entry = +li.p.toFixed(4); t.qty = li.q; }
+  if (lo) { t.exit = +lo.p.toFixed(4); t.exitQty = lo.q; }
+  else t.exitQty = (t.exit != null && t.qty != null) ? t.qty : 0;
+  t.remaining = t.qty != null ? Math.max(0, t.qty - t.exitQty) : null;
+  const gross = (t.entry != null && t.exit != null && t.exitQty > 0) ? (t.exit - t.entry) * t.exitQty * dirOf(t.side) : null;
+  t.pnl = gross != null ? +(gross - (t.fee || 0)).toFixed(2) : null;
+  t.r = (t.pnl != null && t.stop != null && t.entry !== t.stop) ? +(t.pnl / (t.exitQty * Math.abs(t.entry - t.stop))).toFixed(2) : null;
+  return t;
+}
+const MISTAKES = ["無", "追高", "沒設停損", "提早出場", "過早加碼", "違反計畫", "其他"];
+function normTrade(t) {
+  if (!t || typeof t !== "object") return null;
+  const id = num(t.id); if (id == null) return null;
+  const o = {
+    id, date: String(t.date || "").slice(0, 10),
+    symbol: String(t.symbol || "").trim().toUpperCase().slice(0, 20),
+    side: t.side === "short" ? "short" : "long",
+    status: ["executed","open","planned","skipped"].includes(t.status) ? t.status : "executed",
+    entry: num(t.entry), exit: num(t.exit), qty: num(t.qty), stop: num(t.stop), target: num(t.target),
+    fee: num(t.fee) || 0, planEntry: num(t.planEntry),
+    strategy: String(t.strategy || "").trim().slice(0, 30),
+    mistake: MISTAKES.includes(t.mistake) ? t.mistake : "無",
+    legsIn: String(t.legsIn || "").slice(0, 600), legsOut: String(t.legsOut || "").slice(0, 600),
+    emotion: String(t.emotion || "平靜").slice(0, 10),
+    reason: String(t.reason || ""), review: String(t.review || "")
+  };
+  if (!o.symbol) return null;
+  return derive(o);
+}
+function normEvent(e) {
+  if (!e || typeof e !== "object") return null;
+  const date = String(e.date || ""), title = String(e.title || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !title) return null;
+  const symbol = String(e.symbol || "").trim().toUpperCase().slice(0, 20) || undefined;
+  return { date, title: title.slice(0, 100), impact: e.impact === "high" ? "high" : "low", symbol };
+}
+
+/* ========== 狀態 ========== */
+let trades = [], events = [], watch = [], editId = null, convertPlan = null;
+const statusLabel = s => ({executed:"已平倉", open:"持倉中", planned:"計畫未執行", skipped:"放棄"}[s] || s);
+const FIELDS = ["date","symbol","side","status","entry","exit","qty","stop","target","emotion","reason","review","fee","strategy","mistake","legsIn","legsOut"];
+
+function startEdit(id) {
+  const t = trades.find(x => String(x.id) === String(id)); if (!t) return;
+  editId = t.id; convertPlan = t.planEntry ?? null;
+  FIELDS.forEach(k => $("f-" + k).value = (k === "fee" ? (t.fee || "") : (t[k] ?? "")));
+  if (t.legsIn || t.legsOut || t.fee) $("f-more").open = true;
+  $("btn-save").textContent = "更新紀錄"; $("btn-cancel").classList.remove("hidden"); preview();
+  document.querySelector("nav button[data-tab=journal]").click(); scrollTo({top:0, behavior:"smooth"});
+  return t;
+}
+function resetForm() {
+  editId = null; convertPlan = null;
+  ["symbol","entry","exit","qty","stop","target","reason","review","fee","strategy","legsIn","legsOut"].forEach(k => $("f-" + k).value = "");
+  $("f-date").value = today(); $("f-side").value = "long"; $("f-status").value = "executed"; $("f-emotion").value = "平靜"; $("f-mistake").value = "無";
+  $("btn-save").textContent = "儲存紀錄"; $("btn-cancel").classList.add("hidden"); preview();
+}
+
+// 分頁切換
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on");
+  document.querySelectorAll("main section").forEach(s => s.classList.add("hidden"));
+  $(b.dataset.tab).classList.remove("hidden");
+  if (b.dataset.tab === "stats") renderStats();
+  if (b.dataset.tab === "calendar") renderEvents();
+  if (b.dataset.tab === "calc") { fillFromJournal(true); renderCalc(); }
+  if (b.dataset.tab === "data") showLast();
+});
+
+// 即時試算損益、風報比與停損方向檢查
+function preview() {
+  const e = parseFloat($("f-entry").value), x = parseFloat($("f-exit").value);
+  const q = parseFloat($("f-qty").value), s = parseFloat($("f-stop").value);
+  const t = parseFloat($("f-target").value);
+  const side = $("f-side").value, dir = dirOf(side);
+  const out = [];
+  if (!isNaN(e) && !isNaN(x) && !isNaN(q)) out.push(`損益 ${((x - e) * q * dir).toFixed(2)}`);
+  if (!isNaN(e) && !isNaN(s) && !isNaN(t)) {
+    const risk = Math.abs(e - s), reward = Math.abs(t - e);
+    if (risk > 0) out.push(`風報比 1:${(reward / risk).toFixed(2)}`);
+  }
+  if (!isNaN(e) && !isNaN(s) && ((side === "long" && s >= e) || (side === "short" && s <= e))) out.push(`⚠ 停損方向不合理`);
+  $("preview").textContent = out.join("　");
+}
+["f-entry","f-exit","f-qty","f-stop","f-target","f-side"].forEach(id => $(id).addEventListener("input", preview));
+$("f-date").value = today();
+
+$("btn-save").onclick = () => {
+  const symbol = $("f-symbol").value.trim().toUpperCase();
+  if (!symbol) { alert("請輸入標的"); return; }
+  const feeIn = num($("f-fee").value), costPct = num($("k-cost").value) || 0;
+  const t = {
+    id: Date.now(), date: $("f-date").value, symbol,
+    side: $("f-side").value, status: $("f-status").value,
+    entry: num($("f-entry").value), exit: num($("f-exit").value), qty: num($("f-qty").value),
+    stop: num($("f-stop").value), target: num($("f-target").value),
+    fee: feeIn ?? 0, planEntry: convertPlan,
+    strategy: $("f-strategy").value.trim().slice(0, 30), mistake: $("f-mistake").value,
+    legsIn: $("f-legsIn").value, legsOut: $("f-legsOut").value,
+    emotion: $("f-emotion").value, reason: $("f-reason").value, review: $("f-review").value
+  };
+  derive(t);
+  if (feeIn == null && costPct > 0 && t.entry != null && t.exitQty > 0) { t.fee = +(t.entry * t.exitQty * costPct / 100).toFixed(2); derive(t); }
+  let note = "";
+  if (t.status === "executed" && t.remaining > 0) { t.status = "open"; note = "（尚有未出場股數，已設為持倉中）"; }
+  else if (t.status === "open" && t.exitQty > 0 && t.remaining === 0) { t.status = "executed"; note = "（已全數出場，已設為已平倉）"; }
+  const wasEdit = editId != null, i = wasEdit ? trades.findIndex(x => x.id === editId) : -1;
+  if (i >= 0) { t.id = editId; trades[i] = t; } else trades.unshift(t);
+  save(TRADE_KEY, trades);
+  resetForm(); renderTrades(); checkBackup(); toast((wasEdit ? "已更新" : "已儲存") + note);
+};
+
+// 風險暴露：持倉中以剩餘股數 × 停損距離計算，計畫單另列
+function exposure() {
+  const x = {openRisk: 0, plannedRisk: 0, openValue: 0, noStop: 0, openN: 0};
+  trades.forEach(t => {
+    if (t.status === "open") {
+      x.openN++; const q = t.remaining ?? t.qty;
+      if (q != null && t.entry != null) { x.openValue += q * t.entry; if (t.stop != null) x.openRisk += q * Math.abs(t.entry - t.stop); else x.noStop++; }
+    } else if (t.status === "planned" && t.qty != null && t.entry != null && t.stop != null) x.plannedRisk += t.qty * Math.abs(t.entry - t.stop);
+  });
+  return x;
+}
+function renderRisk() {
+  const x = exposure(), box = $("risk-card");
+  if (!x.openN && !x.plannedRisk) { box.classList.add("hidden"); return; }
+  const acc = num($("k-account").value), cap = num($("k-cap").value);
+  const total = x.openRisk + x.plannedRisk, pct = v => acc ? `（${(v / acc * 100).toFixed(2)}%）` : "";
+  const over = acc && cap != null && total / acc * 100 > cap;
+  const st = (l, v, c = "") => `<div class="stat"><span class="muted">${l}</span><b class="${c}">${v}</b></div>`;
+  box.classList.remove("hidden");
+  box.innerHTML = `<b>風險暴露</b><div class="stats" style="margin-top:8px">` +
+    st("持倉中", x.openN + " 筆") + st("持倉部位金額", fmt(x.openValue, 0) + (acc ? `（${(x.openValue / acc * 100).toFixed(0)}%）` : "")) +
+    st("持倉停損風險", fmt(x.openRisk, 0) + pct(x.openRisk), "down") + st("計畫單風險", fmt(x.plannedRisk, 0) + pct(x.plannedRisk), "warn") +
+    st("合計風險", fmt(total, 0) + pct(total) + (cap != null && acc ? ` / 上限 ${cap}%` : ""), over ? "down" : "") + `</div>` +
+    (over ? `<p class="down" style="margin:8px 0 0">⚠ 總風險超過上限，建議先減碼或調整停損</p>` : "") +
+    (x.noStop ? `<p class="warn" style="margin:8px 0 0">⚠ 有 ${x.noStop} 筆持倉沒有設停損，風險未計入</p>` : "") +
+    (!acc ? `<p class="muted" style="margin:8px 0 0;font-size:13px">在「風險試算」填入帳戶資金，可顯示佔帳戶比例</p>` : "");
+}
+// 持倉／計畫標的與高影響總經事件，未來 7 天內提醒
+function renderAlerts() {
+  const syms = new Set(trades.filter(t => t.status === "open" || t.status === "planned").map(t => t.symbol));
+  const td = today(), t0 = Date.parse(td);
+  const hits = events.filter(e => { const d = (Date.parse(e.date) - t0) / 864e5; return d >= 0 && d <= 7 && ((e.symbol && syms.has(e.symbol)) || (!e.symbol && e.impact === "high")); })
+    .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
+  const box = $("alert-card");
+  if (!hits.length) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  box.innerHTML = `<b>7 天內事件提醒</b>` + hits.map(e => { const d = Math.round((Date.parse(e.date) - t0) / 864e5);
+    return `<div class="ev"><div class="d">${d === 0 ? "今天" : d + " 天後"}</div><div style="flex:1">${e.impact === "high" ? '<span class="hi">● </span>' : ""}${esc(e.title)} ${e.symbol ? `<span class="tag">${esc(e.symbol)}</span>` : ""}</div></div>`; }).join("");
+}
+function updateStrategyList() {
+  $("strategy-list").innerHTML = [...new Set(trades.map(t => t.strategy).filter(Boolean))].map(s => `<option value="${esc(s)}">`).join("");
+}
+
+function renderTrades() {
+  renderRisk(); renderAlerts(); updateStrategyList();
+  const list = $("trade-list");
+  const q = $("q-search").value.trim().toUpperCase(), st = $("q-status").value;
+  const view = trades.filter(t => (!q || t.symbol.includes(q)) && (st === "all" || t.status === st));
+  if (!view.length) { list.innerHTML = '<p class="muted">' + (trades.length ? "沒有符合的紀錄" : "尚無紀錄") + '</p>'; return; }
+  list.innerHTML = view.map(t => {
+    const closed = t.status === "executed";
+    const cls = !closed ? "muted" : t.pnl > 0 ? "up" : t.pnl < 0 ? "down" : "muted";
+    const pre = closed ? "" : (t.status === "open" ? "已實現 " : "模擬 ");
+    const pnlText = t.pnl != null ? `<span class="${cls}">${pre}${t.pnl >= 0 ? "+" : ""}${esc(t.pnl)}</span>` : "";
+    const rText = t.r != null ? `<span class="tag">${esc(t.r)}R</span>` : "";
+    const extra = (t.strategy ? `<span class="tag">${esc(t.strategy)}</span>` : "") + (t.mistake && t.mistake !== "無" ? `<span class="tag warn">${esc(t.mistake)}</span>` : "");
+    const act = t.status === "planned" ? `<button class="btn ghost" data-conv="${esc(t.id)}" style="padding:2px 8px">轉持倉</button>` :
+                t.status === "open" ? `<button class="btn ghost" data-close="${esc(t.id)}" style="padding:2px 8px">平倉</button>` : "";
+    return `<div class="trade">
+      <div class="row"><b>${esc(t.symbol)}</b>
+        <span class="tag">${t.side === "long" ? "多" : "空"}</span>
+        <span class="tag">${esc(statusLabel(t.status))}</span>
+        <span class="tag">${esc(t.emotion)}</span>${extra}${rText}
+        <span class="muted">${esc(t.date)}</span>
+        <span style="margin-left:auto">${pnlText}</span>
+        ${act}<button class="btn ghost" data-edit="${esc(t.id)}" style="padding:2px 8px">編輯</button><button class="btn ghost" data-del="${esc(t.id)}" style="padding:2px 8px">刪除</button>
+      </div>
+      <div class="muted" style="font-size:13px">進 ${esc(t.entry ?? "-")}　出 ${esc(t.exit ?? "-")}　股數 ${esc(t.qty ?? "-")}${t.status === "open" && t.remaining != null ? `（剩 ${esc(t.remaining)}）` : ""}　停損 ${esc(t.stop ?? "-")}　目標 ${esc(t.target ?? "-")}${t.fee ? `　費用 ${esc(t.fee)}` : ""}</div>
+      ${t.reason ? `<div style="margin-top:4px">${esc(t.reason)}</div>` : ""}
+      ${t.review ? `<div class="muted" style="margin-top:4px">檢討：${esc(t.review)}</div>` : ""}
+    </div>`;
+  }).join("");
+  list.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => startEdit(b.dataset.edit));
+  list.querySelectorAll("[data-conv]").forEach(b => b.onclick = () => {
+    const t = startEdit(b.dataset.conv); if (!t) return;
+    if (convertPlan == null) convertPlan = t.entry;       // 記住計畫進場價，之後可統計滑價
+    $("f-status").value = "open"; $("f-date").value = today(); $("f-entry").focus(); toast("請填入實際成交價與股數");
+  });
+  list.querySelectorAll("[data-close]").forEach(b => b.onclick = () => {
+    if (!startEdit(b.dataset.close)) return;
+    $("f-status").value = "executed"; $("f-exit").focus(); toast("請填入出場價（分批請用下方分批出場）");
+  });
+  list.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    if (!confirm("確定刪除這筆紀錄？")) return;
+    trades = trades.filter(t => String(t.id) !== b.dataset.del);
+    save(TRADE_KEY, trades); renderTrades();
+  });
+}
+
+// 日曆
+let calFilter = "all";
+function renderWatch() {
+  const box = $("watch-chips");
+  box.innerHTML = watch.length ? watch.map(s => `<span class="tag">${esc(s)} <a href="#" data-unwatch="${esc(s)}" style="color:inherit">✕</a></span>`).join("") : '<span class="muted">尚未加入關注標的</span>';
+  box.querySelectorAll("[data-unwatch]").forEach(a => a.onclick = ev => {
+    ev.preventDefault();
+    watch = watch.filter(x => x !== a.dataset.unwatch);
+    save(HOLDINGS_KEY, watch); renderEvents();
+  });
+}
+function renderEvents() {
+  renderWatch();
+  const td = today();
+  const rows = events.map((e,i) => ({...e, i}))
+    .filter(e => e.date >= td)
+    .filter(e => calFilter === "all" || (calFilter === "high" ? e.impact === "high" : (!e.symbol || watch.includes(e.symbol))))
+    .sort((a,b) => a.date.localeCompare(b.date));
+  $("event-list").innerHTML = rows.length ? rows.map(e =>
+    `<div class="ev"><div class="d">${esc(e.date)}</div>
+     <div style="flex:1">${e.impact === "high" ? '<span class="hi">● </span>' : '<span class="muted">○ </span>'}${esc(e.title)}
+     ${e.symbol ? `<span class="tag">${esc(e.symbol)}</span>` : ""}</div>
+     <a href="#" data-rm="${e.i}" class="muted">刪除</a></div>`
+  ).join("") : '<p class="muted">沒有符合條件的事件</p>';
+  $("event-list").querySelectorAll("[data-rm]").forEach(a => a.onclick = ev => {
+    ev.preventDefault();
+    events.splice(+a.dataset.rm, 1);
+    save(EVENT_KEY, events); renderEvents();
+  });
+}
+$("cal-filter").onchange = () => { calFilter = $("cal-filter").value; renderEvents(); };
+$("btn-watch").onclick = () => {
+  const s = $("w-add").value.trim().toUpperCase();
+  if (!s) return;
+  if (!watch.includes(s)) watch.push(s);
+  save(HOLDINGS_KEY, watch);
+  $("w-add").value = ""; renderEvents();
+};
+$("btn-event").onclick = () => {
+  const date = $("c-date").value, title = $("c-title").value.trim();
+  if (!date || !title) { alert("請填寫日期與事件名稱"); return; }
+  events.push({date, title, impact: $("c-impact").value, symbol: $("c-symbol").value.trim().toUpperCase() || undefined});
+  save(EVENT_KEY, events);
+  $("c-title").value = ""; $("c-symbol").value = "";
+  renderEvents();
+};
+
+// 績效（只統計「已平倉」的交易；持倉中與計畫單不計入）
+function lineChart(series, color, f) {
+  const W = 700, H = 160, PL = 52, P = 10;
+  const min = Math.min(...series, 0), max = Math.max(...series, 0), span = (max - min) || 1;
+  const X = i => PL + i * (W - PL - P) / (series.length - 1), Y = v => H - P - (v - min) / span * (H - 2 * P);
+  const pts = series.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto"><line x1="${PL}" x2="${W - P}" y1="${Y(0)}" y2="${Y(0)}" stroke-dasharray="4" style="stroke:var(--line)"/><text x="2" y="${Y(max) + 4}" font-size="11" style="fill:var(--muted)">${f(max)}</text><text x="2" y="${Y(min) + 4}" font-size="11" style="fill:var(--muted)">${f(min)}</text><polyline fill="none" stroke-width="2" points="${pts}" style="stroke:${color}"/></svg>`;
+}
+function renderStats() {
+  const all = trades.filter(t => t.status === "executed" && t.pnl != null);
+  const months = [...new Set(all.map(t => (t.date || "").slice(0, 7)).filter(Boolean))].sort().reverse();
+  const sel = $("s-month"), cur = sel.value || "all";
+  sel.innerHTML = '<option value="all">全部期間</option>' + months.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+  sel.value = months.includes(cur) ? cur : "all";
+  const unitR = $("s-unit").value === "r";
+  const done = sel.value === "all" ? all : all.filter(t => (t.date || "").startsWith(sel.value));
+  const wins = done.filter(t => t.pnl > 0), losses = done.filter(t => t.pnl < 0);
+  const total = done.reduce((s, t) => s + t.pnl, 0), fees = done.reduce((s, t) => s + (t.fee || 0), 0);
+  const winRate = (wins.length + losses.length) ? (wins.length / (wins.length + losses.length) * 100).toFixed(1) : "-";
+  const avgW = wins.length ? wins.reduce((s, t) => s + t.pnl, 0) / wins.length : 0;
+  const avgL = losses.length ? losses.reduce((s, t) => s + t.pnl, 0) / losses.length : 0;
+  const expect = done.length ? (total / done.length).toFixed(2) : "-";
+  const withR = done.filter(t => t.r != null);
+  const avgR = withR.length ? (withR.reduce((s, t) => s + t.r, 0) / withR.length).toFixed(2) : "-";
+  const sorted = done.slice().sort((a, b) => (a.date || "").localeCompare(b.date || "") || a.id - b.id);
+  let cum = 0, peak = 0, mdd = 0; sorted.forEach(t => { cum += t.pnl; peak = Math.max(peak, cum); mdd = Math.max(mdd, peak - cum); });
+  const gl = Math.abs(losses.reduce((s, t) => s + t.pnl, 0)), pf = gl ? (wins.reduce((s, t) => s + t.pnl, 0) / gl).toFixed(2) : "-";
+  const rr = avgL ? (avgW / Math.abs(avgL)).toFixed(2) : "-";
+  const cnt = s => trades.filter(t => t.status === s).length;
+  $("stat-cards").innerHTML = `
+    <div class="stat"><span class="muted">已平倉交易</span><b>${done.length}</b></div>
+    <div class="stat"><span class="muted">勝率</span><b>${winRate}${winRate === "-" ? "" : "%"}</b></div>
+    <div class="stat"><span class="muted">總損益（已扣費用）</span><b class="${total >= 0 ? "up" : "down"}">${total.toFixed(2)}</b></div>
+    <div class="stat"><span class="muted">平均每筆期望值</span><b>${expect}</b></div>
+    <div class="stat"><span class="muted">平均獲利 / 平均虧損</span><b>${avgW.toFixed(2)} / ${avgL.toFixed(2)}</b></div>
+    <div class="stat"><span class="muted">平均 R</span><b>${avgR}</b></div>
+    <div class="stat"><span class="muted">獲利因子</span><b>${pf}</b></div>
+    <div class="stat"><span class="muted">盈虧比</span><b>${rr}</b></div>
+    <div class="stat"><span class="muted">最大回撤</span><b class="down">${mdd.toFixed(2)}</b></div>
+    <div class="stat"><span class="muted">總費用</span><b>${fees.toFixed(2)}</b></div>
+    <div class="stat"><span class="muted">持倉中 / 計畫未執行</span><b class="warn">${cnt("open")} / ${cnt("planned")}</b></div>`;
+  const pick = unitR ? sorted.filter(t => t.r != null).map(t => t.r) : sorted.map(t => t.pnl);
+  const series = [0]; pick.forEach(v => series.push(series[series.length - 1] + v));
+  let pk = 0; const dd = series.map(v => { pk = Math.max(pk, v); return v - pk; });
+  const f = v => unitR ? v.toFixed(1) + "R" : fmt(v, 0);
+  $("equity").innerHTML = series.length < 2 ? '<b>累積損益曲線</b><p class="muted">完成交易後會顯示曲線</p>' :
+    `<b>累積${unitR ? " R 倍數" : "損益"}曲線</b>${lineChart(series, "var(--accent)", f)}<b>回撤</b>${lineChart(dd, "var(--down)", f)}`;
+  // 紀律統計（持倉與已平倉）
+  const act = trades.filter(t => t.status === "executed" || t.status === "open");
+  const pct = n => act.length ? (n / act.length * 100).toFixed(0) + "%" : "-";
+  const slips = act.filter(t => t.planEntry != null && t.entry != null && t.planEntry !== 0).map(t => (t.entry - t.planEntry) * dirOf(t.side) / t.planEntry * 100);
+  const slip = slips.length ? (slips.reduce((s, v) => s + v, 0) / slips.length).toFixed(2) + "%（" + slips.length + " 筆）" : "-";
+  $("discipline").innerHTML = `<b>紀律統計</b><div class="stats" style="margin-top:8px">
+    <div class="stat"><span class="muted">有設停損</span><b>${pct(act.filter(t => t.stop != null).length)}</b></div>
+    <div class="stat"><span class="muted">沒有犯錯標記</span><b>${pct(act.filter(t => !t.mistake || t.mistake === "無").length)}</b></div>
+    <div class="stat" style="grid-column:1/-1"><span class="muted">計畫轉執行的平均滑價（正值＝成交比計畫差）</span><b>${slip}</b></div></div>`;
+  const group = get => {
+    const g = {};
+    done.forEach(t => { const k = get(t) || "未填"; const o = g[k] = g[k] || {n: 0, w: 0, sum: 0, rs: 0, rn: 0}; o.n++; o.w += t.pnl > 0; o.sum += t.pnl; if (t.r != null) { o.rs += t.r; o.rn++; } });
+    return Object.entries(g).sort((a, b) => b[1].sum - a[1].sum);
+  };
+  const row = ([k, v]) => `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k)}（${v.n} 筆・勝率 ${(v.w / v.n * 100).toFixed(0)}%${v.rn ? `・${(v.rs / v.rn).toFixed(2)}R` : ""}）</span><span class="${v.sum >= 0 ? "up" : "down"}">${v.sum.toFixed(2)}</span></div>`;
+  const blk = (title, rows) => `<div style="margin-top:10px"><b>${title}</b>${rows.length ? rows.map(row).join("") : '<p class="muted">資料不足</p>'}</div>`;
+  $("by-emotion").innerHTML = blk("依策略", group(t => t.strategy)) + blk("依犯錯類型", group(t => t.mistake)) + blk("依標的", group(t => t.symbol)) + blk("依情緒", group(t => t.emotion));
+  const mm = {}; all.forEach(t => { const k = (t.date || "").slice(0, 7) || "未填"; const g = mm[k] = mm[k] || {n: 0, w: 0, s: 0}; g.n++; g.w += t.pnl > 0; g.s += t.pnl; });
+  const ks = Object.keys(mm).sort().reverse();
+  $("by-month").innerHTML = "<b>月報</b>" + (ks.length ? ks.map(k => { const g = mm[k]; return `<div class="row" style="justify-content:space-between;padding:4px 0"><span>${esc(k)}　${g.n} 筆・勝率 ${(g.w / g.n * 100).toFixed(0)}%</span><span class="${g.s >= 0 ? "up" : "down"}">${g.s.toFixed(2)}</span></div>`; }).join("") : '<p class="muted">資料不足</p>');
+}
+$("s-month").onchange = renderStats; $("s-unit").onchange = renderStats;
+
+/* ========== 匯入 ========== */
+let pending = null;
+const evKey = e => [e.date, e.title, e.symbol || ""].join("|");
+function collect(d, p) {
+  if (Array.isArray(d)) p.events.push(...d);
+  else if (d && typeof d === "object") { p.events.push(...(d.events || [])); p.trades.push(...(d.trades || [])); p.watch.push(...(d.watch || [])); if (d.settings && typeof d.settings === "object") p.settings = d.settings; }
+  else throw new Error("格式不符");
+}
+function showPreview(p) {
+  const seen = new Set(events.map(evKey)), ids = new Set(trades.map(t => t.id));
+  p.newEv = []; p.events.map(normEvent).filter(Boolean).forEach(x => { if (!seen.has(evKey(x))) { seen.add(evKey(x)); p.newEv.push(x); } });
+  p.newTr = []; p.trades.map(normTrade).filter(Boolean).forEach(t => { if (!ids.has(t.id)) { ids.add(t.id); p.newTr.push(t); } });
+  p.newW = [...new Set(p.watch.map(w => String(w).trim().toUpperCase()).filter(Boolean))].filter(w => !watch.includes(w));
+  $("pv-text").innerHTML = `<div>日曆事件：新增 <b>${p.newEv.length}</b>，略過 ${p.events.length - p.newEv.length}</div><div>交易紀錄：新增 <b>${p.newTr.length}</b>，略過 ${p.trades.length - p.newTr.length}</div><div>關注標的：新增 <b>${p.newW.length}</b></div>`;
+  pending = p; $("import-preview").classList.remove("hidden");
+}
+function readSources(texts) {
+  const p = {events:[], trades:[], watch:[], settings:null};
+  try { texts.forEach(t => collect(JSON.parse(t), p)); showPreview(p); $("data-msg").textContent = ""; }
+  catch (err) { pending = null; $("import-preview").classList.add("hidden"); $("data-msg").textContent = "讀取失敗：" + err.message; }
+}
+function showLast() {
+  const l = load(LAST_KEY, null), b = load(BACKUP_KEY, null);
+  $("data-msg").textContent = l ? `上次匯入：${l.t}（${l.msg}）` : "";
+  $("bk-msg").textContent = b ? `上次備份：${new Date(b).toLocaleString()}` : "尚未備份過";
+}
+$("import-file").onchange = async e => { const fs = [...e.target.files]; if (!fs.length) return; readSources(await Promise.all(fs.map(f => f.text()))); e.target.value = ""; };
+$("btn-parse").onclick = () => readSources([$("import-box").value]);
+$("btn-sync").onclick = async () => {
+  try { const r = await fetch("calendar.json?t=" + Date.now(), {cache:"no-store"}); if (!r.ok) throw new Error("找不到 calendar.json（HTTP " + r.status + "）"); readSources([await r.text()]); }
+  catch (err) { $("data-msg").textContent = "同步失敗：" + err.message; }
+};
+$("btn-import").onclick = () => {
+  if (!pending) return;
+  events.push(...pending.newEv); trades.push(...pending.newTr); trades.sort((a,b) => b.id - a.id); watch.push(...pending.newW);
+  save(EVENT_KEY, events); save(TRADE_KEY, trades); save(HOLDINGS_KEY, watch);
+  if (pending.settings && !Object.keys(load(CALC_KEY, {})).length) { save(CALC_KEY, pending.settings); loadCalc(); }
+  save(LAST_KEY, {t:new Date().toLocaleString(), msg:`新增 ${pending.newEv.length} 事件、${pending.newTr.length} 交易、${pending.newW.length} 關注`});
+  pending = null; $("import-preview").classList.add("hidden"); $("import-box").value = "";
+  renderTrades(); renderEvents(); showLast(); checkBackup(); toast("匯入完成");
+};
+$("btn-pv-cancel").onclick = () => { pending = null; $("import-preview").classList.add("hidden"); };
+
+/* ========== 備份與匯出 ========== */
+function markBackup() { save(BACKUP_KEY, new Date().toISOString()); save(BKCOUNT_KEY, trades.length); showLast(); checkBackup(); }
+async function shareOrDownload(name, str, type) {
+  try {
+    const file = new File([str], name, {type});
+    if (navigator.canShare && navigator.canShare({files:[file]})) { await navigator.share({files:[file], title:name}); return "ok"; }   // iPhone：選「儲存到檔案」或 iCloud
+  } catch (err) { if (err && err.name === "AbortError") return "cancel"; }
+  try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([str], {type})); a.download = name; a.click(); return "ok"; }
+  catch { return "fail"; }
+}
+async function doBackup() {
+  const str = JSON.stringify({app:"trading-hub", version:4, exportedAt:new Date().toISOString(), trades, watch, events, settings:load(CALC_KEY, {})}, null, 2);
+  $("export-box").value = str;
+  const r = await shareOrDownload("trading-hub-" + today() + ".json", str, "application/json");
+  if (r === "ok") { markBackup(); toast("備份完成"); }
+  else if (r === "fail") $("data-msg").textContent = "無法下載，請複製下方「匯出內容」自行保存";
+}
+const csvCell = v => { let s = String(v ?? ""); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+async function exportCsv() {
+  const cols = ["date","symbol","side","status","entry","exit","qty","exitQty","stop","target","fee","pnl","r","strategy","mistake","emotion","reason","review"];
+  const str = "\uFEFF" + [cols.join(",")].concat(trades.map(t => cols.map(c => csvCell(t[c])).join(","))).join("\r\n");
+  const r = await shareOrDownload("trading-hub-" + today() + ".csv", str, "text/csv");
+  if (r === "ok") toast("已匯出 CSV"); else if (r === "fail") $("data-msg").textContent = "無法匯出 CSV";
+}
+$("btn-export").onclick = doBackup;
+$("btn-bk-now").onclick = doBackup;
+$("btn-csv").onclick = exportCsv;
+function checkBackup() {
+  const b = load(BACKUP_KEY, null), box = $("backup-banner");
+  if (!trades.length) { box.classList.add("hidden"); return; }
+  const days = b ? (Date.now() - new Date(b).getTime()) / 864e5 : Infinity;
+  const fresh = trades.length - load(BKCOUNT_KEY, 0);
+  if (days >= BACKUP_DAYS || (b && fresh >= 5)) {
+    $("bk-text").textContent = !b ? "尚未備份過，資料只存在這支手機" : days >= BACKUP_DAYS ? `已 ${Math.floor(days)} 天沒有備份` : `上次備份後已新增 ${fresh} 筆紀錄`;
+    box.classList.remove("hidden");
+  } else box.classList.add("hidden");
+}
+$("btn-clear").onclick = () => {
+  if (!confirm("將清除所有交易紀錄、日曆事件與關注標的，無法復原。\n建議先下載備份。確定清除？")) return;
+  trades = []; events = []; watch = [];
+  save(TRADE_KEY, trades); save(EVENT_KEY, events); save(HOLDINGS_KEY, watch);
+  save(BACKUP_KEY, null); save(BKCOUNT_KEY, 0); renderTrades(); renderEvents(); checkBackup(); $("data-msg").textContent = "已清除全部資料";
+};
+
+$("btn-cancel").onclick = resetForm;
+$("q-search").addEventListener("input", renderTrades); $("q-status").onchange = renderTrades;
+
+/* ========== 風險試算（固定風險法 + 凱利公式） ========== */
+const kg = id => num($("k-" + id).value);
+const fmt = (n, d = 2) => (Number(n) || 0).toLocaleString(undefined, {maximumFractionDigits: d});
+function loadCalc() {
+  const c = load(CALC_KEY, {});
+  ["account","risk","cost","lot","cap","p","kfrac","symbol"].forEach(k => { if (c[k] != null && c[k] !== "") $("k-" + k).value = c[k]; });
+}
+function saveCalc() {
+  const c = {}; ["account","risk","cost","lot","cap","p","kfrac","symbol"].forEach(k => c[k] = $("k-" + k).value);
+  save(CALC_KEY, c);
+}
+let lastCalc = null;
+function renderCalc() {
+  const out = $("k-out"); lastCalc = null;
+  const acc = kg("account"), riskPct = kg("risk"), cost = kg("cost") || 0;
+  const lot = Math.max(1, Math.floor(kg("lot") || 1)), kf = parseFloat($("k-kfrac").value);
+  const cap = kg("cap"), ex = exposure(), e = kg("entry"), s = kg("stop"), t = kg("target"), p0 = kg("p");
+  const dir = dirOf($("k-side").value);
+  if (e == null || s == null) { out.innerHTML = '<p class="muted">輸入進場價與停損價即可試算</p>'; return; }
+  if ((dir === 1 && s >= e) || (dir === -1 && s <= e)) { out.innerHTML = '<p class="down">停損價方向不合理：做多停損要低於進場價，做空要高於進場價。</p>'; return; }
+  const notes = [];
+  const cps = e * cost / 100;                       // 每股來回成本
+  const risk1 = Math.abs(e - s) + cps;              // 每股風險（含成本）
+  let reward1 = null, b = null;
+  if (t != null) {
+    if ((dir === 1 && t <= e) || (dir === -1 && t >= e)) notes.push("目標價方向不合理，已忽略風報比與凱利計算");
+    else { reward1 = Math.abs(t - e) - cps; if (reward1 > 0) b = reward1 / risk1; else notes.push("扣除成本後目標已無獲利空間"); }
+  }
+  const p = p0 != null ? Math.min(100, Math.max(0, p0)) / 100 : null;
+  const evR = (p != null && b != null) ? p * b - (1 - p) : null;           // 期望值（單位 R）
+  const kelly = (p != null && b != null) ? p - (1 - p) / b : null;         // f* = p - q/b
+  const fl = x => Math.floor(x / lot) * lot;
+  const byRisk = (acc != null && riskPct != null) ? fl(acc * riskPct / 100 / risk1) : null;
+  const byKelly = (kelly != null && acc != null) ? fl(acc * Math.max(0, kelly) * kf / risk1) : null;
+  const byCap = acc != null ? fl(acc / e) : null;
+  const budget = (acc != null && cap != null) ? acc * cap / 100 - (ex.openRisk + ex.plannedRisk) : null;   // 總風險剩餘額度
+  const byBudget = budget != null ? fl(Math.max(0, budget) / risk1) : null;
+  const cands = [byRisk, byKelly, byBudget].filter(x => x != null);
+  let rec = cands.length ? Math.min(...cands) : null, capped = false;
+  if (rec != null && byCap != null && rec > byCap) { rec = byCap; capped = true; }
+
+  const stat = (l, v, c = "") => `<div class="stat"><span class="muted">${l}</span><b class="${c}">${v}</b></div>`;
+  let h = "";
+  if (evR != null) h += evR > 0 ? `<p class="up"><b>✓ 期望值為正</b>（每承擔 1R 風險，平均賺 ${evR.toFixed(2)}R）</p>` : `<p class="down"><b>✗ 期望值為負或零，數學上不建議進場</b>（${evR.toFixed(2)}R）</p>`;
+  h += '<div class="stats">';
+  h += stat("每股風險（含成本）", fmt(risk1));
+  if (reward1 != null && reward1 > 0) h += stat("每股目標報酬", fmt(reward1));
+  if (b != null) { h += stat("風報比", "1 : " + b.toFixed(2)); h += stat("損益兩平勝率", (100 / (1 + b)).toFixed(1) + "%"); }
+  if (kelly != null) {
+    h += stat("完整凱利比例", kelly > 0 ? (kelly * 100).toFixed(1) + "%" : "0%（不下注）", kelly > 0 ? "" : "down");
+    h += stat(`採用凱利（×${kf}）`, (Math.max(0, kelly) * kf * 100).toFixed(1) + "%");
+  }
+  h += '</div>';
+  if (rec != null) {
+    const val = rec * e, maxLoss = rec * risk1;
+    h += '<hr style="border:0;border-top:1px solid var(--line);margin:12px 0"><div class="stats">';
+    h += stat("固定風險法股數", byRisk != null ? fmt(byRisk, 0) : "-");
+    if (byKelly != null) h += stat("凱利法股數", fmt(byKelly, 0));
+    if (byBudget != null) h += stat("總風險額度剩餘股數", fmt(byBudget, 0));
+    h += stat("建議股數（取較小者）", fmt(rec, 0), rec > 0 ? "up" : "down");
+    h += stat("部位金額", fmt(val, 0) + (acc ? `（${(val / acc * 100).toFixed(1)}%）` : ""));
+    h += stat("停損時虧損", fmt(maxLoss, 0) + (acc ? `（${(maxLoss / acc * 100).toFixed(2)}%）` : ""), "down");
+    if (reward1 != null && reward1 > 0) h += stat("達標時獲利", fmt(rec * reward1, 0), "up");
+    if (evR != null) h += stat("此單期望損益", fmt(rec * (p * reward1 - (1 - p) * risk1), 0), evR > 0 ? "up" : "down");
+    h += '</div>';
+    if (capped) notes.push("部位已受資金上限限制（不使用槓桿）");
+    if (rec === 0 && kelly != null && kelly <= 0) notes.push("凱利值 ≤ 0，這組勝率與風報比不值得下注");
+    else if (byBudget === 0) notes.push("總風險已達上限（已含持倉與計畫單），先處理現有部位");
+    else if (rec === 0) notes.push("風險額度不足以買到一個最小單位，請放寬停損或調高風險 %");
+    if (rec > 0 && acc) {
+      const f = rec * risk1 / acc, lines = [];
+      [5, 10].forEach(n => lines.push(`連續虧損 ${n} 次，帳戶約 −${((1 - Math.pow(1 - f, n)) * 100).toFixed(1)}%` + (p != null ? `（發生機率約 ${(Math.pow(1 - p, n) * 100).toFixed(1)}%）` : "")));
+      if (p != null && b != null) { const g = p * Math.log(1 + f * b) + (1 - p) * Math.log(1 - f); lines.push(`依此風險比例，每筆期望幾何成長約 ${(g * 100).toFixed(2)}%`); }
+      if (acc) { const tot = (ex.openRisk + ex.plannedRisk + maxLoss) / acc * 100; lines.unshift(`加上此單後，總風險約 ${tot.toFixed(2)}%` + (cap != null ? `（上限 ${cap}%）` : "")); }
+      h += `<p class="muted" style="margin:10px 0 0;font-size:13px">${lines.join("<br>")}</p>`;
+    }
+    lastCalc = {rec, e, s, t, b};
+  } else if (acc == null) notes.push("輸入帳戶資金後，會算出建議股數與部位金額");
+  if (p == null && b != null) notes.push("輸入預估勝率後，會顯示期望值與凱利比例");
+  if (notes.length) h += `<p class="warn" style="margin:10px 0 0;font-size:13px">${notes.map(esc).join("<br>")}</p>`;
+  out.innerHTML = h;
+}
+["account","risk","cost","lot","cap","symbol","side","entry","stop","target","p","kfrac"].forEach(k => $("k-" + k).addEventListener("input", () => { saveCalc(); renderCalc(); renderRisk(); }));
+function fillFromJournal(auto) {
+  const d = trades.filter(t => t.status === "executed" && t.r != null);
+  const w = d.filter(t => t.r > 0), l = d.filter(t => t.r < 0);
+  if (!(w.length + l.length)) { if (!auto) $("k-jnote").textContent = "日誌中還沒有含停損價的已平倉交易"; return; }
+  if (auto && (d.length < 30 || $("k-p").value !== "")) return;     // 自動帶入：樣本滿 30 筆且尚未填勝率
+  const wr = w.length / (w.length + l.length) * 100;
+  const aw = w.length ? w.reduce((s, t) => s + t.r, 0) / w.length : 0, al = l.length ? l.reduce((s, t) => s + t.r, 0) / l.length : 0;
+  $("k-p").value = wr.toFixed(0); saveCalc(); renderCalc();
+  $("k-jnote").textContent = (auto ? "已自動帶入・" : "") + `樣本 ${d.length} 筆・平均獲利 ${aw.toFixed(2)}R・平均虧損 ${al.toFixed(2)}R` + (d.length < 30 ? "・⚠ 樣本不足 30 筆，勝率誤差大" : "");
+}
+$("k-fromjournal").onclick = () => fillFromJournal(false);
+$("k-tojournal").onclick = () => {
+  if (!lastCalc) { toast("請先完成試算"); return; }
+  const sym = $("k-symbol").value.trim().toUpperCase();
+  resetForm();
+  $("f-symbol").value = sym; $("f-side").value = $("k-side").value; $("f-status").value = "planned";
+  $("f-entry").value = lastCalc.e; $("f-stop").value = lastCalc.s; $("f-target").value = lastCalc.t ?? ""; $("f-qty").value = lastCalc.rec || "";
+  $("f-reason").value = "計畫單" + (lastCalc.b ? `：風報比 1:${lastCalc.b.toFixed(2)}` : "");
+  preview(); document.querySelector("nav button[data-tab=journal]").click(); scrollTo({top:0, behavior:"smooth"});
+};
+
+/* ========== 啟動 ========== */
+(async () => {
+  await initStorage();
+  trades = load(TRADE_KEY, []); events = load(EVENT_KEY, []); watch = load(HOLDINGS_KEY, []);
+  let migrated = false;                                   // 舊資料補欄位：沒有出場價的「已執行」視為持倉中
+  trades = trades.map(t => { const o = derive({fee: 0, mistake: "無", strategy: "", ...t}); if (o.status === "executed" && o.exit == null && o.entry != null) { o.status = "open"; migrated = true; } return o; });
+  if (migrated) save(TRADE_KEY, trades);
+  loadCalc(); renderTrades(); showLast(); checkBackup();
+})();
+</script>
+<script>
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("sw.js");
+  }
+</script>
+</body>
+</html>
